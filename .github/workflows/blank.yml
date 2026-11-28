@@ -1,0 +1,66 @@
+name: Generate LTX Video
+
+on:
+  push:
+    branches: [ "dev" ]
+  pull_request:
+    branches: [ "dev" ]
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: 'Detailed video prompt (include camera movement, lighting, subject)'
+        required: true
+        default: 'A cinematic tracking shot of a futuristic neon-lit street in the rain, 4k, realistic lighting'
+        type: string
+
+jobs:
+  generate-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # Prevents runaway billing/hanging jobs
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install API client
+        run: pip install fal-client requests
+
+      - name: Trigger LTX-Video Generation
+        env:
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+          PROMPT: ${{ inputs.prompt }}
+        run: |
+          python -c "
+          import os, requests, fal_client
+
+          print('Submitting prompt to LTX-Video...')
+          result = fal_client.subscribe(
+              'fal-ai/ltx-video',
+              arguments={
+                  'prompt': os.environ['PROMPT'],
+                  'num_frames': 97, # ~4 seconds at 24fps
+                  'width': 768,
+                  'height': 512
+              }
+          )
+
+          video_url = result['video']['url']
+          print(f'Downloading video from {video_url}...')
+          
+          response = requests.get(video_url)
+          with open('output.mp4', 'wb') as f:
+              f.write(response.content)
+          print('Done!')
+          "
+
+      - name: Upload Video Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ltx-generated-video
+          path: output.mp4
+          retention-days: 7 # Keeps storage usage low
